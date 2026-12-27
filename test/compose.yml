@@ -66,9 +66,7 @@ services:
       - ..:/src
       - go:/go
     mem_limit: 4g
-    healthcheck:
-      test: [CMD, go, version]
-      interval: 30s
+    healthcheck: {test: [CMD, go, version], interval: 30s, start_period: 30s, start_interval: 1s}
 
   node:
     image: node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
@@ -96,7 +94,7 @@ services:
       HOME: /tmp
     volumes: [..:/src]
     mem_limit: 2g
-    healthcheck: {disable: true}
+    healthcheck: {test: [CMD, php, -v], interval: 30s, start_period: 30s, start_interval: 1s}
 
   # The real image, only for the measurements.
   relay:
