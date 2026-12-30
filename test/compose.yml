@@ -1,0 +1,118 @@
+# Throwaway PostgreSQL, Kafka and language containers for the tests. Nothing here is used by the platform.
+# Started by test/run.sh, which also creates the passwords in .run/env.
+name: outbox-test
+
+services:
+  postgres:
+    image: postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    user: postgres
+    environment:
+      POSTGRES_PASSWORD: ${TEST_PG_PASSWORD:?}
+    volumes: [pgdata:/var/lib/postgresql]
+    mem_limit: 1g
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+      interval: 2s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # ADMIN is for the tests only. SASL is the normal listener. PROXY is the same as SASL but
+      # advertises the test container, where the test runs a TCP proxy it can cut.
+      KAFKA_LISTENERS: CONTROLLER://localhost:9093,ADMIN://:9091,SASL://:9092,PROXY://:9094
+      KAFKA_ADVERTISED_LISTENERS: ADMIN://kafka:9091,SASL://kafka:9092,PROXY://go:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,ADMIN:PLAINTEXT,SASL:SASL_PLAINTEXT,PROXY:SASL_PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: ADMIN
+      KAFKA_SASL_ENABLED_MECHANISMS: SCRAM-SHA-512
+      KAFKA_LISTENER_NAME_SASL_SCRAM___SHA___512_SASL_JAAS_CONFIG: org.apache.kafka.common.security.scram.ScramLoginModule required;
+      KAFKA_LISTENER_NAME_PROXY_SCRAM___SHA___512_SASL_JAAS_CONFIG: org.apache.kafka.common.security.scram.ScramLoginModule required;
+      KAFKA_AUTHORIZER_CLASS_NAME: org.apache.kafka.metadata.authorizer.StandardAuthorizer
+      KAFKA_SUPER_USERS: User:ANONYMOUS
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_HEAP_OPTS: -Xms512m -Xmx512m
+    mem_limit: 1g
+    healthcheck:
+      test: [CMD, nc, -z, 127.0.0.1, "9091"]
+      interval: 2s
+      retries: 60
+
+  go:
+    build: go
+    image: ecm-dev/outbox-test-go
+    user: "${OWNER:?}"
+    command: [sleep, infinity]
+    init: true
+    working_dir: /src
+    environment:
+      HOME: /tmp
+      GOPATH: /go
+      GOCACHE: /go/cache
+      GOFLAGS: -buildvcs=false -count=1 # a cached result would hide a changed migration, which is no Go file
+      GOTOOLCHAIN: local
+      TEST_PG_HOST: postgres
+      TEST_PG_PASSWORD: ${TEST_PG_PASSWORD:?}
+      TEST_KAFKA_ADMIN: kafka:9091
+      TEST_KAFKA_PROXIED: kafka:9094
+      TEST_KAFKA_PASSWORD: ${TEST_KAFKA_PASSWORD:?}
+    volumes:
+      - ..:/src
+      - go:/go
+    mem_limit: 4g
+    healthcheck: {test: [CMD, go, version], interval: 30s, start_period: 30s, start_interval: 1s}
+
+  node:
+    image: node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
+    user: "${OWNER:?}"
+    command: [sleep, infinity]
+    init: true
+    working_dir: /src
+    environment:
+      HOME: /tmp
+      NODE_AUTH_TOKEN: "" # nothing here is private
+      npm_config_update_notifier: "false"
+    volumes: [..:/src]
+    mem_limit: 2g
+
+  php:
+    build: php
+    image: ecm-dev/outbox-test-php
+    user: "${OWNER:?}"
+    command: [sleep, infinity]
+    entrypoint: []
+    init: true
+    working_dir: /src
+    environment:
+      COMPOSER_HOME: /tmp/composer
+      HOME: /tmp
+    volumes: [..:/src]
+    mem_limit: 2g
+    healthcheck: {test: [CMD, php, -v], interval: 30s, start_period: 30s, start_interval: 1s}
+
+  # The real image, only for the measurements.
+  relay:
+    image: ecm-dev/outbox-test-relay
+    build: ../relay
+    profiles: [bench]
+    environment:
+      RELAY_SOURCES_FILE: /run/secrets/sources.json
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_USERNAME: relay
+      KAFKA_PASSWORD_FILE: /run/secrets/kafka
+    volumes: [../.run/bench:/run/secrets:ro]
+    mem_limit: 128m # the limit the platform gives it
+    memswap_limit: 128m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+volumes:
+  pgdata:
+  go:

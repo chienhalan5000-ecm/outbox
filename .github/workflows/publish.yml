@@ -1,0 +1,20 @@
+# A tag v1.2.3 publishes version 1.2.3 of the npm package. Go and Composer read the tag itself. How to release: README.md.
+name: publish
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: chienhalan5000-ecm/infra/.github/workflows/go.yml@v1.2.0
+
+  publish:
+    needs: check
+    permissions:
+      contents: read
+      packages: write
+    uses: chienhalan5000-ecm/infra/.github/workflows/npm-publish.yml@v1.4.0

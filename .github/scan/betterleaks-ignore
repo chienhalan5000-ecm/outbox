@@ -1,0 +1,5 @@
+# Values that look like secrets and are not. One SHA-256 of the exact value per line (`betterleaks fingerprint`, or the
+# log of the failed scan), with the reason above it. Never add a real secret: replace it at its source instead.
+
+# test/database.sql: "password", the name of the psql variable; test/run.sh generates the value when it runs
+5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8
