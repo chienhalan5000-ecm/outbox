@@ -55,6 +55,10 @@ export function refusedByTheCompiler(transaction: Transaction<object>): Promise<
     addToOutbox(transaction, { ...event, type: 'made' }),
     // @ts-expect-error -- any text
     addToOutbox(transaction, { ...event, type: String('writer.made') }),
+    // @ts-expect-error -- a list is no JSON object
+    addToOutbox(transaction, { ...event, type: 'writer.made', payload: [1] }),
+    // @ts-expect-error -- JSON.stringify makes {} of a Map
+    addToOutbox(transaction, { ...event, type: 'writer.made', payload: new Map([['a', 1]]) }),
   ];
 }
 

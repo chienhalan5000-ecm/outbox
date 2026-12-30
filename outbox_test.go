@@ -75,6 +75,19 @@ func TestAddStoresTheEventWithItsTrace(t *testing.T) {
 	}
 }
 
+func TestAddRefusesAPayloadThatIsNoObject(t *testing.T) {
+	tx, err := connect(t, "APP_DATABASE_URL").Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var empty map[string]any
+	for _, payload := range []any{nil, empty, (*Event)(nil), []int{1}, "text"} {
+		if err := Add(t.Context(), tx, Event{Type: "writer.made", AggregateID: "go", Version: 1, Payload: payload}); err == nil {
+			t.Errorf("%#v was stored", payload)
+		}
+	}
+}
+
 func TestARollbackLeavesNoEvent(t *testing.T) {
 	app, relay := connect(t, "APP_DATABASE_URL"), connect(t, "RELAY_DATABASE_URL")
 	tx, err := app.Begin(t.Context())

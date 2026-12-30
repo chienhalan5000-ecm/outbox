@@ -4,6 +4,7 @@ package outbox
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"go.opentelemetry.io/otel/propagation"
@@ -14,7 +15,7 @@ type Event struct {
 	Type        string // starts with "<svc>.", or the relay does not send it
 	AggregateID string // the Kafka key: events of one aggregate stay in order. Take it from the stored row, not from the request
 	Version     int64
-	Payload     any // anything that encoding/json turns into an object
+	Payload     any // anything that encoding/json turns into an object; Add refuses the rest, a nil map or pointer too
 }
 
 // Add stores an event. Write the aggregate row first, in the same transaction: its row lock is what makes the order of the
@@ -23,6 +24,9 @@ func Add(ctx context.Context, tx pgx.Tx, e Event) error {
 	payload, err := json.Marshal(e.Payload)
 	if err != nil {
 		return err
+	}
+	if payload[0] != '{' {
+		return errors.New("outbox: the payload is not a JSON object")
 	}
 	trace := propagation.MapCarrier{}
 	propagation.TraceContext{}.Inject(ctx, trace)
