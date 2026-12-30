@@ -46,8 +46,11 @@ access to this package too ("Manage Actions access", role Read, on the web only)
 
 **Laravel**, from the git tag. `composer.json` of the service:
 
-    "repositories": [{"type": "vcs", "url": "git@github.com:chienhalan5000-ecm/outbox.git"}],
+    "repositories": [{"type": "git", "url": "git@github.com:chienhalan5000-ecm/outbox.git"}],
     "require": {"chienhalan5000-ecm/outbox": "0.1.0"}
+
+Not `"type": "vcs"`: Composer then takes the zip from the GitHub API, which answers 404 without a token. The image needs `git` and an
+SSH client.
 
 Go and Composer read this private repo with a deploy key that can only read, and only this repo. The PC has it in
 `/opt/ecm/secrets/outbox_key`. A Go service that reads `go-platform` too needs both in `GOPRIVATE`,
