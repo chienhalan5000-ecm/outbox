@@ -55,7 +55,7 @@ services:
       HOME: /tmp
       GOPATH: /go
       GOCACHE: /go/cache
-      GOFLAGS: -buildvcs=false
+      GOFLAGS: -buildvcs=false -count=1 # a cached result would hide a changed migration, which is no Go file
       GOTOOLCHAIN: local
       TEST_PG_HOST: postgres
       TEST_PG_PASSWORD: ${TEST_PG_PASSWORD:?}

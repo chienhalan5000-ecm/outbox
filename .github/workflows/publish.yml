@@ -17,4 +17,4 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: chienhalan5000-ecm/infra/.github/workflows/npm-publish.yml@v1.3.0
+    uses: chienhalan5000-ecm/infra/.github/workflows/npm-publish.yml@v1.4.0

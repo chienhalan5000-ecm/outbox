@@ -8,7 +8,7 @@ events installs it.
 | Part | What it is |
 |---|---|
 | `migrations/`, `migrate.sh` | The table and its rights. dbmate runs it as `<svc>_migrate`, with a list of its own, `outbox_migrations` |
-| `src/index.ts` | `addToOutbox(transaction, event)` for NestJS with Kysely |
+| `src/index.ts` | `outboxOf('<svc>')` for NestJS with Kysely: gives `addToOutbox(transaction, event)` |
 | `outbox.go` | `outbox.Add(ctx, tx, event)` for Go with pgx |
 | `php/Outbox.php` | `Outbox::add(...)` for Laravel |
 | `relay/` | The program that sends the rows to Kafka: [relay/README.md](relay/README.md). One for all services, a Go module of its own |
@@ -16,10 +16,12 @@ events installs it.
 ## Write an event
 
 Change the aggregate row first and add the event after it, in the same transaction: the lock on that row is what keeps the events of
-one aggregate in order. `type` starts with `<svc>.`, for example `pricing.price.changed`; the relay does not send another one.
+one aggregate in order. `type` starts with `<svc>.`, for example `pricing.price.changed`; the relay does not send another one, and
+TypeScript refuses it. `event_id` is made here, a `uuidv7` in all three languages: consumers keep it as a primary key.
 The app role may insert into `outbox` and not read it, so there is no `RETURNING`. The error of a failed insert can hold the whole
 payload, so a service must not log it as it is.
 
+    export const addToOutbox = outboxOf('pricing'); // once per service
     await database.transaction().execute(async (transaction) => {
       const row = await transaction.updateTable('price')...returningAll().executeTakeFirstOrThrow();
       await addToOutbox(transaction, { type: 'pricing.price.changed', aggregateId: row.id, version: row.version, payload });

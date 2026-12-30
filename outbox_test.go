@@ -52,10 +52,12 @@ func TestAddStoresTheEventWithItsTrace(t *testing.T) {
 	type row struct {
 		Type, Name, Traceparent string
 		Version, Price          int64
+		IDVersion               int16
 		Waiting                 bool
 	}
 	rows, err := relay.Query(t.Context(), `SELECT type, coalesce(payload->>'name', '') AS name, coalesce(traceparent, 'none') AS traceparent,
-		version, coalesce((payload->>'price')::bigint, 0) AS price, published_at IS NULL AS waiting
+		version, coalesce((payload->>'price')::bigint, 0) AS price, uuid_extract_version(event_id) AS id_version,
+		published_at IS NULL AS waiting
 		FROM outbox WHERE aggregate_id = $1 ORDER BY id`, id)
 	if err != nil {
 		t.Fatal(err)
@@ -65,8 +67,8 @@ func TestAddStoresTheEventWithItsTrace(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []row{
-		{"writer.made", "Áo \"dài\"", "00-" + traceID + "-" + spanID + "-01", 1, 125000, true},
-		{"writer.made", "", "none", 1<<53 + 1, 0, true},
+		{"writer.made", "Áo \"dài\"", "00-" + traceID + "-" + spanID + "-01", 1, 125000, 7, true},
+		{"writer.made", "", "none", 1<<53 + 1, 0, 7, true},
 	}
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("got %+v, want %+v", got, want)

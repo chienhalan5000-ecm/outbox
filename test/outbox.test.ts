@@ -6,9 +6,11 @@ import { after, test } from 'node:test';
 import { context, propagation, trace } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
-import { Kysely, PostgresDialect } from 'kysely';
+import { Kysely, PostgresDialect, type Transaction } from 'kysely';
 import pg from 'pg';
-import { addToOutbox } from '@chienhalan5000-ecm/outbox'; // the built package, the way a service gets it
+import { outboxOf } from '@chienhalan5000-ecm/outbox'; // the built package, the way a service gets it
+
+const addToOutbox = outboxOf('writer');
 
 // What the tracing of nest-platform sets up in a service.
 context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
@@ -32,15 +34,29 @@ void test('stores the event with its trace', async () => {
     await addToOutbox(transaction, { type: 'writer.made', aggregateId, version: 2, payload: {} });
   });
   const { rows } = await relay.query(
-    `SELECT type, version, payload, traceparent, published_at FROM outbox WHERE aggregate_id = $1 ORDER BY id`,
+    `SELECT uuid_extract_version(event_id) AS id_version, type, version, payload, traceparent, published_at
+      FROM outbox WHERE aggregate_id = $1 ORDER BY id`,
     [aggregateId],
   );
-  const event = { type: 'writer.made', published_at: null };
+  const event = { id_version: 7, type: 'writer.made', published_at: null };
   assert.deepEqual(rows, [
     { ...event, version: '1', payload, traceparent: `00-${span.traceId}-${span.spanId}-01` },
     { ...event, version: '2', payload: {}, traceparent: null },
   ]);
 });
+
+// Never called: `tsc` in `npm run check` fails when one of these lines compiles.
+export function refusedByTheCompiler(transaction: Transaction<object>): Promise<void>[] {
+  const event = { aggregateId: '1', version: 1, payload: {} };
+  return [
+    // @ts-expect-error -- the name of another service
+    addToOutbox(transaction, { ...event, type: 'writr.made' }),
+    // @ts-expect-error -- no name of a service
+    addToOutbox(transaction, { ...event, type: 'made' }),
+    // @ts-expect-error -- any text
+    addToOutbox(transaction, { ...event, type: String('writer.made') }),
+  ];
+}
 
 void test('a rollback leaves no event', async () => {
   const aggregateId = randomUUID();

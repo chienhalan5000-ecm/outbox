@@ -28,7 +28,7 @@ func Add(ctx context.Context, tx pgx.Tx, e Event) error {
 	propagation.TraceContext{}.Inject(ctx, trace)
 	// The app role may insert these six columns and read nothing back, so RETURNING would fail.
 	_, err = tx.Exec(ctx, `INSERT INTO outbox (event_id, type, aggregate_id, version, payload, traceparent)
-		VALUES (gen_random_uuid(), $1, $2, $3, $4, NULLIF($5, ''))`,
+		VALUES (uuidv7(), $1, $2, $3, $4, NULLIF($5, ''))`,
 		e.Type, e.AggregateID, e.Version, payload, trace["traceparent"])
 	return err
 }

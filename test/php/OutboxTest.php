@@ -33,7 +33,8 @@ final class OutboxTest extends TestCase
     private function stored(string $aggregateId): array
     {
         return array_values(array_map(fn (object $row) => (array) $row, DB::connection('relay')->select(
-            'SELECT type, version, payload::text, traceparent, published_at FROM outbox WHERE aggregate_id = ? ORDER BY id',
+            'SELECT uuid_extract_version(event_id) AS id_version, type, version, payload::text, traceparent, published_at
+                FROM outbox WHERE aggregate_id = ? ORDER BY id',
             [$aggregateId],
         )));
     }
@@ -49,7 +50,7 @@ final class OutboxTest extends TestCase
             Outbox::add('writer.made', $id, 2, []);
         });
 
-        $event = ['type' => 'writer.made', 'published_at' => null];
+        $event = ['id_version' => 7, 'type' => 'writer.made', 'published_at' => null];
         $this->assertEquals([
             $event + ['version' => 1, 'payload' => '{"name": "Áo \"dài\"", "price": 125000}',
                 'traceparent' => '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'],
