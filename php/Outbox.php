@@ -32,7 +32,7 @@ final class Outbox
             'type' => $type,
             'aggregate_id' => $aggregateId,
             'version' => $version,
-            'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
+            'payload' => json_encode((object) $payload, JSON_THROW_ON_ERROR), // an empty array alone would become a list
             'traceparent' => $trace['traceparent'] ?? null,
         ]);
     }

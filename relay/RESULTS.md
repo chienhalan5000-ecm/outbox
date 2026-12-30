@@ -1,7 +1,7 @@
 # Relay: results
 
-Measured while the relay lived in the repo `infra`; `outbox.sql` is now `../migrations/20261224000002_outbox.sql`. The runs after the
-move are at the end.
+Measured while the relay lived in the repo `infra`; `outbox.sql` is now `../migrations/20261224000002_outbox.sql`. The run after the
+move is at the end.
 
 Run on 2026-12-23 and 24 on the PC (VirtualBox VM, 16 vCPU, 15 GB RAM, Docker 29.8.0), while the platform containers of
 `ecm-dev` ran next to it, mostly idle. PostgreSQL 18.7, Apache Kafka 4.4.0 (one KRaft node, SASL SCRAM-SHA-512, ACLs on),
@@ -199,3 +199,9 @@ aggregate. Everything else pauses the source, up to 30 s between tries.
 A transaction that stays open for a long time, or a blocked aggregate with a very long queue, makes every poll slower. The
 relay then polls less often (up to 1 s), but at 100,000 rows this still costs about 30% of one core, above the 10% review
 threshold of ADR 0010 on a small server.
+
+## After the move to this repository
+
+`test/run.sh go test -race -timeout 15m -v ./...` on 2026-12-30, on the same PC, at commit bc4331c, with the table made by `migrate.sh`: every test
+passes, the benchmark is skipped, no data race. `TestRandomFaults`: 89,857 events, 56 faults, 1,910 duplicates, nothing lost and nothing
+out of order. The benchmark was not run again, because the code of the relay did not change.

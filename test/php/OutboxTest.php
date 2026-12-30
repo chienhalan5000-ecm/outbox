@@ -46,14 +46,14 @@ final class OutboxTest extends TestCase
             $scope = Span::wrap($span)->activate();
             Outbox::add('writer.made', $id, 1, ['name' => 'Áo "dài"', 'price' => 125000]);
             $scope->detach();
-            Outbox::add('writer.made', $id, 2, ['price' => 0]);
+            Outbox::add('writer.made', $id, 2, []);
         });
 
         $event = ['type' => 'writer.made', 'published_at' => null];
         $this->assertEquals([
             $event + ['version' => 1, 'payload' => '{"name": "Áo \"dài\"", "price": 125000}',
                 'traceparent' => '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'],
-            $event + ['version' => 2, 'payload' => '{"price": 0}', 'traceparent' => null],
+            $event + ['version' => 2, 'payload' => '{}', 'traceparent' => null],
         ], $this->stored($id));
     }
 

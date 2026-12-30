@@ -17,7 +17,8 @@ events installs it.
 
 Change the aggregate row first and add the event after it, in the same transaction: the lock on that row is what keeps the events of
 one aggregate in order. `type` starts with `<svc>.`, for example `pricing.price.changed`; the relay does not send another one.
-The app role may insert into `outbox` and not read it, so there is no `RETURNING`.
+The app role may insert into `outbox` and not read it, so there is no `RETURNING`. The error of a failed insert can hold the whole
+payload, so a service must not log it as it is.
 
     await database.transaction().execute(async (transaction) => {
       const row = await transaction.updateTable('price')...returningAll().executeTakeFirstOrThrow();
@@ -35,8 +36,10 @@ access to this package too ("Manage Actions access", role Read, on the web only)
 
     npm install --save-exact @chienhalan5000-ecm/outbox@0.1.0
 
-**Go**, from the git tag:
+**Go**, from the git tag. The repo is private, so `go` must skip the public checksum server and read it over SSH:
 
+    export GOPRIVATE=github.com/chienhalan5000-ecm/outbox
+    git config --global url.ssh://git@github.com/chienhalan5000-ecm/outbox.insteadOf https://github.com/chienhalan5000-ecm/outbox
     go get github.com/chienhalan5000-ecm/outbox@v0.1.0 && go mod tidy
 
 **Laravel**, from the git tag. `composer.json` of the service:
@@ -45,7 +48,8 @@ access to this package too ("Manage Actions access", role Read, on the web only)
     "require": {"chienhalan5000-ecm/outbox": "0.1.0"}
 
 Go and Composer read this private repo with a deploy key that can only read, and only this repo. The PC has it in
-`/opt/ecm/secrets/outbox_key`. A Go service that reads `go-platform` too needs one key and one host alias per repo (ADR 0026). For
+`/opt/ecm/secrets/outbox_key`. A Go service that reads `go-platform` too needs both in `GOPRIVATE`,
+separated by a comma, and one key and one host alias per repo (ADR 0026). For
 Composer, during `composer install` only:
 
     GIT_SSH_COMMAND="ssh -i <key file> -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<known_hosts>"
@@ -63,9 +67,9 @@ function always have the same version. The outbox first, then the migrations of 
     sh "$(go list -m -f '{{.Dir}}' github.com/chienhalan5000-ecm/outbox)/migrate.sh"    # Go
 
 A database that already has the table from a copied migration stops with `relation "outbox" already exists`, and nothing is lost. It needs
-the list first, once, as `<svc>_migrate`:
+the list first, once, as `<svc>_migrate`. After that error the list exists already, but is empty and still open to the app role:
 
-    CREATE TABLE outbox_migrations (LIKE schema_migrations INCLUDING ALL);
+    CREATE TABLE IF NOT EXISTS outbox_migrations (LIKE schema_migrations INCLUDING ALL);
     INSERT INTO outbox_migrations VALUES ('20261224000002');
     REVOKE ALL ON outbox_migrations FROM PUBLIC, <svc>_app;
 
