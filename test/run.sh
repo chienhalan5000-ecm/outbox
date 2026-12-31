@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs the tests in containers; needs Docker only. From any directory:
 #   test/run.sh up             start PostgreSQL, Kafka, Go, Node.js and PHP
-#   test/run.sh check          formatters, linters, known vulnerabilities, the three write functions, the step to a new release
+#   test/run.sh exec <command> run a command in the Go container; the shared checks of the CI use it: ../infra/ci/go/check.sh
+#   test/run.sh check          npm and Composer, the three write functions, the step to a new release
 #   test/run.sh go <args>      the go command in both modules, for example: go test -race ./...
 #   test/run.sh npm <args>     npm, for example: npm run format
 #   test/run.sh composer <args>
@@ -71,15 +72,11 @@ up)
   docker exec outbox-test-kafka-1 /opt/kafka/bin/kafka-acls.sh --bootstrap-server localhost:9091 \
     --add --allow-principal User:relay --operation Write --topic rt --resource-pattern-type prefixed >/dev/null
   ;;
+exec)
+  shift
+  run go . "$@"
+  ;;
 check)
-  unformatted=$(run go . sh -c 'gofmt -l *.go relay')
-  [ -z "$unformatted" ] || { echo "not formatted: $unformatted" >&2; exit 1; }
-  for module in . relay; do
-    run go $module go vet ./...
-    run go $module go mod tidy -diff
-    run go $module go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-    run go $module go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
-  done
   writer_database
   run node . npm ci
   run node . npm run check
@@ -154,7 +151,7 @@ down)
   rm -rf .run
   ;;
 *)
-  sed -n '2,9s/^# *//p' "$0" >&2
+  sed -n '2,10s/^# *//p' "$0" >&2
   exit 2
   ;;
 esac
