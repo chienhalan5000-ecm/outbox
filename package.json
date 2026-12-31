@@ -1,6 +1,6 @@
 {
   "name": "@chienhalan5000-ecm/outbox",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "The outbox table of the ECM services and the function that writes it",
   "repository": {
     "type": "git",

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -224,118 +225,169 @@ func TestInsertWorksWithoutAPartitionForToday(t *testing.T) {
 
 const checkViolation = "23514"
 
-// addVersion adds a row as if it were written some days from now, so that it lands in the partition of that day.
-func (s *testSource) addVersion(version, day int) string {
+// event is what a service chooses about a row and the table can refuse.
+type event struct {
+	aggregate string
+	version   int
+}
+
+// rowChecks are the constraints that came after the first migration. stepsBack is how many migrations to undo to be without it.
+var rowChecks = []struct {
+	name          string
+	stepsBack     int
+	refused, kept []event
+}{
+	// A consumer refuses an event with a version below 1, long after the service wrote it.
+	{"outbox_version_check", 2, []event{{"a", -5}, {"a", 0}}, []event{{"a", 1}}},
+	// The relay limits one read by the size of the payloads only: very long ids took all its memory, and it works for every service.
+	// The last one has 200 characters in 600 bytes.
+	{
+		"outbox_aggregate_id_length", 1,
+		[]event{{strings.Repeat("a", 201), 1}, {strings.Repeat("ế", 201), 1}},
+		[]event{{strings.Repeat("a", 200), 1}, {strings.Repeat("ế", 200), 1}},
+	},
+}
+
+func (e event) String() string {
+	return fmt.Sprintf("version %d, aggregate_id of %d bytes", e.version, len(e.aggregate))
+}
+
+// addOn adds a row as if it were written some days from now, so that it lands in the partition of that day.
+func (s *testSource) addOn(day int, e event) string {
 	_, err := s.admin.Exec(context.Background(), `INSERT INTO outbox (event_id, type, aggregate_id, version, payload, created_at)
-		VALUES (gen_random_uuid(), 'x', 'v', $1, '{}', now() + make_interval(days => $2))`, version, day)
+		VALUES (gen_random_uuid(), 'x', $1, $2, '{}', now() + make_interval(days => $3))`, e.aggregate, e.version, day)
 	return sqlState(err)
 }
 
-// versionChecks counts the tables with the constraint: outbox, its default partition and one per day.
-func (s *testSource) versionChecks() int {
+// tablesWith counts the tables with the constraint: outbox, its default partition and one per day.
+func (s *testSource) tablesWith(constraint string) int {
 	s.t.Helper()
-	return s.count("SELECT count(*) FROM pg_constraint WHERE conname = 'outbox_version_check' AND convalidated")
+	return s.count("SELECT count(*) FROM pg_constraint WHERE conname = $1 AND convalidated", constraint)
 }
 
-// A consumer refuses an event with a version below 1, long after the service wrote it.
-func TestVersionBelowOneIsRefused(t *testing.T) {
-	s := newSource(t)
-	for version, want := range map[int]string{-5: checkViolation, 0: checkViolation, 1: ""} {
-		_, err := s.app.Exec(t.Context(), `INSERT INTO outbox (event_id, type, aggregate_id, version, payload)
-			VALUES (gen_random_uuid(), 'x', 'a', $1, '{}')`, version)
-		if got := sqlState(err); got != want {
-			t.Errorf("version %d: got %q, want %q", version, got, want)
-		}
-	}
-
-	s.exec("DROP TABLE outbox_p" + day(7))
-	relay := s.connect("relay")
-	defer relay.Close(t.Context())
-	if got := maintain(t, relay); got["outbox_p"+day(7)] != "created" {
-		t.Fatalf("got %v, want day +7 created", got)
-	}
-	const inDefault = 30
-	for _, d := range []int{0, 7, inDefault} {
-		if got := s.addVersion(0, d); got != checkViolation {
-			t.Errorf("day +%d: version 0: got %q, want %q", d, got, checkViolation)
-		}
-		if got := s.addVersion(1, d); got != "" {
-			t.Errorf("day +%d: version 1: got %q, want it stored", d, got)
-		}
-	}
-	if n := s.versionChecks(); n != 10 {
-		t.Errorf("%d tables have the constraint, want outbox and its 9 partitions", n)
-	}
-}
-
-func TestVersionCheckGoesUpAndDown(t *testing.T) {
-	s := newSource(t)
-	down := func() {
-		t.Helper()
+func (s *testSource) stepBack(n int) {
+	s.t.Helper()
+	for range n {
 		if out, err := s.dbmate("rollback"); err != nil {
-			t.Fatalf("rollback: %v\n%s", err, out)
+			s.t.Fatalf("rollback: %v\n%s", err, out)
 		}
 	}
-	down()
-	if n := s.versionChecks(); n != 0 || !s.exists("outbox") {
-		t.Fatalf("after one step back: %d constraints, outbox exists=%v", n, s.exists("outbox"))
-	}
+}
 
-	// The table of the last release, with a wrong row: the migration stops and changes nothing.
-	for _, version := range []int{0, 1} {
-		if got := s.addVersion(version, 0); got != "" {
-			t.Fatalf("version %d before the migration: %q", version, got)
-		}
-	}
-	if out, err := s.dbmate("migrate"); err == nil || !strings.Contains(out, "outbox_version_check") {
-		t.Errorf("a wrong row did not stop the migration: %v\n%s", err, out)
-	}
-	if n, rows := s.versionChecks(), s.count("SELECT count(*) FROM outbox"); n != 0 || rows != 2 {
-		t.Errorf("after the refusal: %d constraints and %d rows, want 0 and 2", n, rows)
-	}
+func TestWrongRowsAreRefused(t *testing.T) {
+	for _, c := range rowChecks {
+		t.Run(c.name, func(t *testing.T) {
+			s := newSource(t)
+			add := func(e event) string {
+				_, err := s.app.Exec(t.Context(), `INSERT INTO outbox (event_id, type, aggregate_id, version, payload)
+					VALUES (gen_random_uuid(), 'x', $1, $2, '{}')`, e.aggregate, e.version)
+				return sqlState(err)
+			}
+			for _, e := range c.refused {
+				if got := add(e); got != checkViolation {
+					t.Errorf("%s: got %q, want %q", e, got, checkViolation)
+				}
+			}
+			for _, e := range c.kept {
+				if got := add(e); got != "" {
+					t.Errorf("%s: got %q, want it stored", e, got)
+				}
+			}
 
-	s.exec("DELETE FROM outbox WHERE version < 1")
-	s.migrate()
-	if n, rows := s.versionChecks(), s.count("SELECT count(*) FROM outbox"); n != 10 || rows != 1 {
-		t.Errorf("after the migration: %d constraints and %d rows, want 10 and 1", n, rows)
+			s.exec("DROP TABLE outbox_p" + day(7))
+			relay := s.connect("relay")
+			defer relay.Close(t.Context())
+			if got := maintain(t, relay); got["outbox_p"+day(7)] != "created" {
+				t.Fatalf("got %v, want day +7 created", got)
+			}
+			const inDefault = 30
+			for _, d := range []int{0, 7, inDefault} {
+				for _, e := range c.refused {
+					if got := s.addOn(d, e); got != checkViolation {
+						t.Errorf("day +%d: %s: got %q, want %q", d, e, got, checkViolation)
+					}
+				}
+				for _, e := range c.kept {
+					if got := s.addOn(d, e); got != "" {
+						t.Errorf("day +%d: %s: got %q, want it stored", d, e, got)
+					}
+				}
+			}
+			if n := s.tablesWith(c.name); n != 10 {
+				t.Errorf("%d tables have the constraint, want outbox and its 9 partitions", n)
+			}
+		})
 	}
+}
 
-	down()
-	down()
-	if s.exists("outbox") {
-		t.Error("outbox is still there after all steps back")
-	}
-	s.migrate()
-	if n := s.versionChecks(); n != 10 {
-		t.Errorf("on an empty database: %d constraints, want 10", n)
+func TestChecksGoUpAndDown(t *testing.T) {
+	for _, c := range rowChecks {
+		t.Run(c.name, func(t *testing.T) {
+			s := newSource(t)
+			s.stepBack(c.stepsBack)
+			if n := s.tablesWith(c.name); n != 0 || !s.exists("outbox") {
+				t.Fatalf("after %d steps back: %d constraints, outbox exists=%v", c.stepsBack, n, s.exists("outbox"))
+			}
+
+			// The table of the release before it, with a wrong row: the migration stops and changes nothing.
+			wrong := c.refused[len(c.refused)-1]
+			for _, e := range []event{wrong, c.kept[0]} {
+				if got := s.addOn(0, e); got != "" {
+					t.Fatalf("%s before the migration: %q", e, got)
+				}
+			}
+			if out, err := s.dbmate("migrate"); err == nil || !strings.Contains(out, c.name) {
+				t.Errorf("a wrong row did not stop the migration: %v\n%s", err, out)
+			}
+			if n, rows := s.tablesWith(c.name), s.count("SELECT count(*) FROM outbox"); n != 0 || rows != 2 {
+				t.Errorf("after the refusal: %d constraints and %d rows, want 0 and 2", n, rows)
+			}
+
+			s.exec("DELETE FROM outbox WHERE aggregate_id = $1 AND version = $2", wrong.aggregate, wrong.version)
+			s.migrate()
+			if n, rows := s.tablesWith(c.name), s.count("SELECT count(*) FROM outbox"); n != 10 || rows != 1 {
+				t.Errorf("after the migration: %d constraints and %d rows, want 10 and 1", n, rows)
+			}
+
+			s.stepBack(c.stepsBack)
+			for s.exists("outbox") {
+				s.stepBack(1)
+			}
+			s.migrate()
+			if n := s.tablesWith(c.name); n != 10 {
+				t.Errorf("on an empty database: %d constraints, want 10", n)
+			}
+		})
 	}
 }
 
 // Every insert of the service queues behind a waiting migration, so it must give up soon and work when it runs again.
-func TestVersionCheckDoesNotWaitLongForItsLock(t *testing.T) {
-	s := newSource(t)
-	ctx := t.Context()
-	if out, err := s.dbmate("rollback"); err != nil {
-		t.Fatalf("rollback: %v\n%s", err, out)
-	}
-	tx, err := s.app.Begin(ctx)
-	check(t, err)
-	defer tx.Rollback(context.Background())
-	_, err = tx.Exec(ctx, `INSERT INTO outbox (event_id, type, aggregate_id, version, payload) VALUES (gen_random_uuid(), 'x', 'a', 1, '{}')`)
-	check(t, err)
+func TestChecksDoNotWaitLongForTheirLock(t *testing.T) {
+	for _, c := range rowChecks {
+		t.Run(c.name, func(t *testing.T) {
+			s := newSource(t)
+			ctx := t.Context()
+			s.stepBack(c.stepsBack)
+			tx, err := s.app.Begin(ctx)
+			check(t, err)
+			defer tx.Rollback(context.Background())
+			_, err = tx.Exec(ctx, `INSERT INTO outbox (event_id, type, aggregate_id, version, payload) VALUES (gen_random_uuid(), 'x', 'a', 1, '{}')`)
+			check(t, err)
 
-	// Without a limit the migration would wait for ever, and so would this test.
-	giveUp := time.AfterFunc(15*time.Second, func() { tx.Rollback(context.Background()) })
-	start := time.Now()
-	out, err := s.dbmate("migrate")
-	took := time.Since(start)
-	giveUp.Stop()
-	if err == nil || !strings.Contains(out, "lock timeout") || took < 4*time.Second || took > 10*time.Second {
-		t.Fatalf("after %s: %v\n%s\nwant a lock timeout after 5 s", took, err, out)
-	}
-	check(t, tx.Commit(ctx))
-	s.migrate()
-	if n := s.versionChecks(); n != 10 {
-		t.Errorf("%d constraints, want 10", n)
+			// Without a limit the migration would wait for ever, and so would this test.
+			giveUp := time.AfterFunc(15*time.Second, func() { tx.Rollback(context.Background()) })
+			start := time.Now()
+			out, err := s.dbmate("migrate")
+			took := time.Since(start)
+			giveUp.Stop()
+			if err == nil || !strings.Contains(out, "lock timeout") || took < 4*time.Second || took > 10*time.Second {
+				t.Fatalf("after %s: %v\n%s\nwant a lock timeout after 5 s", took, err, out)
+			}
+			check(t, tx.Commit(ctx))
+			s.migrate()
+			if n := s.tablesWith(c.name); n != 10 {
+				t.Errorf("%d constraints, want 10", n)
+			}
+		})
 	}
 }
