@@ -151,6 +151,14 @@ func (s *testSource) migrate() {
 	}
 }
 
+// dbmate runs one command on the list of the package. migrate.sh only goes up, so a step back needs this.
+func (s *testSource) dbmate(command string) (string, error) {
+	cmd := exec.Command("dbmate", "--no-dump-schema", "--migrations-table", "outbox_migrations", "--migrations-dir", "../migrations", command)
+	cmd.Env = append(os.Environ(), "DATABASE_URL="+pgURL(s.Name+"_migrate", s.pass, s.Name+"_db")+"?sslmode=disable")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
 func (s *testSource) dsnFile() string { return filepath.Join(s.dsnDir, "dsn") }
 
 func (s *testSource) connect(role string) *pgx.Conn {
