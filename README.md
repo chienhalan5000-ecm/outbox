@@ -17,8 +17,8 @@ events installs it.
 
 Change the aggregate row first and add the event after it, in the same transaction: the lock on that row is what keeps the events of
 one aggregate in order. `type` starts with `<svc>.`, for example `pricing.price.changed`; the relay does not send another one, and
-TypeScript refuses it. `version` starts at 1, the table refuses a smaller one. `event_id` is made here, a `uuidv7` in all three
-languages: consumers keep it as a primary key.
+TypeScript refuses it. `version` starts at 1, the table refuses a smaller one, and an `aggregate_id` of more than 200 characters.
+`event_id` is made here, a `uuidv7` in all three languages: consumers keep it as a primary key.
 The app role may insert into `outbox` and not read it, so there is no `RETURNING`. The error of a failed insert can hold the whole
 payload, so a service must not log it as it is.
 
@@ -37,18 +37,18 @@ payload, so a service must not log it as it is.
 **NestJS**, from GitHub Packages. `.npmrc` and the token are the same as for `nest-platform`, see its README; the service repo needs read
 access to this package too ("Manage Actions access", role Read, on the web only).
 
-    npm install --save-exact @chienhalan5000-ecm/outbox@0.1.1
+    npm install --save-exact @chienhalan5000-ecm/outbox@0.1.2
 
 **Go**, from the git tag. The repo is private, so `go` must skip the public checksum server and read it over SSH:
 
     export GOPRIVATE=github.com/chienhalan5000-ecm/outbox
     git config --global url.ssh://git@github.com/chienhalan5000-ecm/outbox.insteadOf https://github.com/chienhalan5000-ecm/outbox
-    go get github.com/chienhalan5000-ecm/outbox@v0.1.1 && go mod tidy
+    go get github.com/chienhalan5000-ecm/outbox@v0.1.2 && go mod tidy
 
 **Laravel**, from the git tag. `composer.json` of the service:
 
     "repositories": [{"type": "git", "url": "git@github.com:chienhalan5000-ecm/outbox.git"}],
-    "require": {"chienhalan5000-ecm/outbox": "0.1.1"}
+    "require": {"chienhalan5000-ecm/outbox": "0.1.2"}
 
 Not `"type": "vcs"`: Composer then takes the zip from the GitHub API, which answers 404 without a token. The image needs `git` and an
 SSH client.
@@ -93,9 +93,9 @@ the third line then:
 
 ## Release
 
-1. In the pull request raise `version`: `test/run.sh npm version 0.1.1 --no-git-tag-version`. While it starts with 0, the second number is for a
+1. In the pull request raise `version`: `test/run.sh npm version 0.1.2 --no-git-tag-version`. While it starts with 0, the second number is for a
    change that a service has to react to, the third for everything else.
-2. After the merge tag that commit: `git fetch origin && git tag -a v0.1.1 -m "What changed" origin/main && git push origin v0.1.1`. CI runs
+2. After the merge tag that commit: `git fetch origin && git tag -a v0.1.2 -m "What changed" origin/main && git push origin v0.1.2`. CI runs
    the tests again and publishes the npm package. Go and Composer read the tag.
 3. Every service takes it by a pull request of its own. The relay is built from the folder on the PC: copy it there and run
    `./ecm up relay`.
