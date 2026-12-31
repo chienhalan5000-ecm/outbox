@@ -104,7 +104,8 @@ Never move a tag, and a published version cannot be published again: a mistake g
 Docker is enough, on the PC:
 
     test/run.sh up
-    test/run.sh check                   # what CI runs first: format, linters, write functions, the step to a new release; 20 s
+    ../infra/ci/go/check.sh             # format, vet, staticcheck, go.mod, known vulnerabilities of both Go modules, as in CI
+    test/run.sh check                   # npm and Composer, write functions, the step to a new release; 20 s
     test/run.sh go test -race ./...     # the relay, with real PostgreSQL and Kafka; about 4 minutes
     test/run.sh npm run format          # and: test/run.sh composer exec pint php test/php
     test/run.sh down
