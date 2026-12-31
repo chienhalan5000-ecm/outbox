@@ -72,9 +72,11 @@ function always have the same version. The outbox first, then the migrations of 
     sh "$(go list -m -f '{{.Dir}}' github.com/chienhalan5000-ecm/outbox)/migrate.sh"    # Go
 
 A database that already has the table from a copied migration stops with `relation "outbox" already exists`, and nothing is lost. It needs
-the list first, once, as `<svc>_migrate`. After that error the list exists already, but is empty and still open to the app role:
+the list first, once, as `<svc>_migrate`. After that error the list exists already, but is empty and still open to the app role; start with
+the third line then:
 
     CREATE TABLE IF NOT EXISTS outbox_migrations (LIKE schema_migrations INCLUDING ALL);
+    ALTER TABLE outbox_migrations RENAME CONSTRAINT schema_migrations_version_not_null TO outbox_migrations_version_not_null;
     INSERT INTO outbox_migrations VALUES ('20261224000002');
     REVOKE ALL ON outbox_migrations FROM PUBLIC, <svc>_app;
 
