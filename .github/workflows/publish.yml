@@ -10,11 +10,11 @@ permissions:
 
 jobs:
   check:
-    uses: chienhalan5000-ecm/ci/.github/workflows/go.yml@v1.0.0
+    uses: chienhalan5000-ecm/ci/.github/workflows/go.yml@v2.0.0
 
   publish:
     needs: check
     permissions:
       contents: read
       packages: write
-    uses: chienhalan5000-ecm/ci/.github/workflows/npm-publish.yml@v1.0.0
+    uses: chienhalan5000-ecm/ci/.github/workflows/npm-publish.yml@v2.0.0
