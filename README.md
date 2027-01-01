@@ -61,7 +61,7 @@ Composer, during `composer install` only:
     GIT_SSH_COMMAND="ssh -i <key file> -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<known_hosts>"
 
 In CI the key is the secret `OUTBOX_KEY` of the service repo, stored for Actions and for Dependabot, and goes to the shared
-workflows as `outbox_key` (`infra/ci/README.md`).
+workflows as `outbox_key` (README of the repo `ci`).
 
 ## Run the migrations
 
@@ -107,7 +107,7 @@ Never move a tag, and a published version cannot be published again: a mistake g
 Docker is enough, on the PC:
 
     test/run.sh up
-    ../infra/ci/go/check.sh             # format, vet, staticcheck, go.mod, known vulnerabilities of both Go modules, as in CI
+    ../ci/go/check.sh             # format, vet, staticcheck, go.mod, known vulnerabilities of both Go modules, as in CI
     test/run.sh check                   # npm and Composer, write functions, the step to a new release; 20 s
     test/run.sh go test -race ./...     # the relay, with real PostgreSQL and Kafka; about 4 minutes
     test/run.sh npm run format          # and: test/run.sh composer exec pint php test/php
