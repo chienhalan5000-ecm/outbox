@@ -16,4 +16,4 @@ concurrency:
 jobs:
   # test/run.sh up, check, go test -race: the write functions in all three languages and the relay.
   check:
-    uses: chienhalan5000-ecm/ci/.github/workflows/go.yml@v1.0.0
+    uses: chienhalan5000-ecm/ci/.github/workflows/go.yml@v2.0.0

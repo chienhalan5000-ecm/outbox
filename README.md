@@ -39,29 +39,18 @@ access to this package too ("Manage Actions access", role Read, on the web only)
 
     npm install --save-exact @chienhalan5000-ecm/outbox@0.1.2
 
-**Go**, from the git tag. The repo is private, so `go` must skip the public checksum server and read it over SSH:
+**Go**, from the git tag:
 
-    export GOPRIVATE=github.com/chienhalan5000-ecm/outbox
-    git config --global url.ssh://git@github.com/chienhalan5000-ecm/outbox.insteadOf https://github.com/chienhalan5000-ecm/outbox
     go get github.com/chienhalan5000-ecm/outbox@v0.1.2 && go mod tidy
 
 **Laravel**, from the git tag. `composer.json` of the service:
 
-    "repositories": [{"type": "git", "url": "git@github.com:chienhalan5000-ecm/outbox.git"}],
+    "repositories": [{"type": "git", "url": "https://github.com/chienhalan5000-ecm/outbox.git"}],
     "require": {"chienhalan5000-ecm/outbox": "0.1.2"}
 
-Not `"type": "vcs"`: Composer then takes the zip from the GitHub API, which answers 404 without a token. The image needs `git` and an
-SSH client.
+Not `"type": "vcs"`: Composer then asks the GitHub API, which allows 60 calls per hour and address without a token. The image needs `git`.
 
-Go and Composer read this private repo with a deploy key that can only read, and only this repo. The PC has it in
-`/opt/ecm/secrets/outbox_key`. A Go service that reads `go-platform` too needs both in `GOPRIVATE`,
-separated by a comma, and one key and one host alias per repo (ADR 0026). For
-Composer, during `composer install` only:
-
-    GIT_SSH_COMMAND="ssh -i <key file> -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=<known_hosts>"
-
-In CI the key is the secret `OUTBOX_KEY` of the service repo, stored for Actions and for Dependabot, and goes to the shared
-workflows as `outbox_key` (README of the repo `ci`).
+Go and Composer read this public repo over HTTPS and need no key or token.
 
 ## Run the migrations
 
